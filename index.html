@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Memory Game Ranking</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-app-compat.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-database-compat.min.js"></script>
+<style>
+/* ===== 변수 ===== */
+:root{--glass:rgba(20,16,44,.62);--glass2:rgba(255,255,255,.08);--line:rgba(255,255,255,.18);--txt:#fff;--sub:#cfc8f0;--pink:#ff8ad8;--cyan:#7defff;--gold:#ffd54a;--silver:#d5dbe6;--bronze:#e39a62;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+html,body{margin:0;height:100%}
+body{font-family:'Pretendard','Noto Sans KR','Malgun Gothic',system-ui,sans-serif;color:var(--txt);background:#6a5acd}
+button,input{font:inherit}
+/* ===== 배경 ===== */
+.bg{position:fixed;inset:0;z-index:-1}
+#bgFallback svg{width:100%;height:100%;display:block}
+#bgImg{background:url('파스텔 네온 메모리 게임 배경.png') center/cover no-repeat fixed}
+/* ===== 레이아웃 ===== */
+.app{display:flex;height:100%}
+.side{width:300px;flex:none;margin:12px;padding:16px;display:flex;flex-direction:column;gap:12px;overflow-y:auto}
+.main{flex:1;min-width:0;margin:12px 12px 12px 0;display:flex;flex-direction:column;gap:10px;min-height:0}
+.glass{background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:18px}
+.view{display:none;flex:1;min-height:0;flex-direction:column;gap:10px}
+.view.on{display:flex}
+#adminView{overflow-y:auto}
+@media(max-width:860px){
+ html,body{height:auto}
+ .app{display:block;height:auto}
+ .side{width:auto;margin:10px;overflow:visible}
+ .main{margin:0 10px 10px}
+ .view,#adminView{overflow:visible}
+ .scroller{height:68vh;flex:none!important}
+}
+/* ===== 컴포넌트 ===== */
+h1{margin:0;font-size:22px;line-height:1.2;background:linear-gradient(90deg,var(--pink),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.seg{display:flex;background:var(--glass2);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:none;color:var(--sub);padding:8px 4px;border-radius:9px;cursor:pointer;font-size:13px}
+.seg button.on{background:linear-gradient(135deg,#a77bff,#58c8ff);color:#fff;font-weight:700}
+.lbl{font-size:12px;color:var(--sub);margin-bottom:5px}
+input[type=text],input[type=number],input[type=password],input[type=search]{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.28);color:#fff;outline:none}
+input:focus{border-color:var(--cyan)}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.stat{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat div{background:var(--glass2);border-radius:12px;padding:8px 10px;font-size:12px;color:var(--sub)}
+.stat b{display:block;color:#fff;font-size:16px;margin-top:2px}
+.note{font-size:11px;line-height:1.5;color:var(--sub)}
+.btn{border:0;cursor:pointer;color:#fff;padding:10px 14px;border-radius:10px;background:linear-gradient(135deg,#a77bff,#58c8ff);font-weight:700}
+.btn.ghost{background:var(--glass2);border:1px solid var(--line);font-weight:500}
+.btn.red{background:linear-gradient(135deg,#ff6b8b,#ff9a5a)}
+.btn.sm{padding:6px 10px;font-size:12px}
+.sync{margin-top:auto;border:1px solid var(--line);background:var(--glass2);color:#fff;border-radius:12px;padding:10px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:12px}
+.dot{width:9px;height:9px;border-radius:50%;background:#aaa;flex:none}
+.dot.online{background:#4cff9a;box-shadow:0 0 8px #4cff9a}.dot.connecting{background:var(--gold)}.dot.demo{background:var(--pink)}
+/* 랭킹 행 */
+.pinned{display:flex;flex-direction:column;gap:8px;flex:none}
+.scroller{flex:1;min-height:0;overflow:hidden;padding:10px;position:relative}
+.scroller.manual{overflow-y:auto;overscroll-behavior:contain}
+.track{will-change:transform}
+.row{display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:8px;border-radius:14px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.pinned .row{margin:0;padding:14px 16px}
+.row.r1{background:linear-gradient(90deg,rgba(255,213,74,.38),rgba(20,16,44,.7));border-color:var(--gold);box-shadow:0 0 18px rgba(255,213,74,.35)}
+.row.r2{background:linear-gradient(90deg,rgba(213,219,230,.32),rgba(20,16,44,.7));border-color:var(--silver)}
+.row.r3{background:linear-gradient(90deg,rgba(227,154,98,.34),rgba(20,16,44,.7));border-color:var(--bronze)}
+.badge{min-width:64px;padding:6px 10px;text-align:center;white-space:nowrap;font-weight:800;border-radius:10px;background:var(--glass2);flex:none}
+.r1 .badge{background:var(--gold);color:#4a3600}.r2 .badge{background:var(--silver);color:#2c3340}.r3 .badge{background:var(--bronze);color:#3d1f08}
+.who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who b{font-size:20px;font-weight:800}.r1 .who b{font-size:26px}.who small{font-size:12px;color:var(--sub);margin-left:8px}
+.time{font-variant-numeric:tabular-nums;font-weight:800;font-size:20px;color:var(--cyan);white-space:nowrap}
+.r1 .time{color:var(--gold);font-size:26px}
+.new{background:linear-gradient(135deg,#ff4f9a,#ff9a4f);font-size:10px;font-weight:800;padding:2px 6px;border-radius:6px;margin-left:6px;vertical-align:middle;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.5}}
+.acts{display:flex;gap:6px;flex:none}
+.empty{text-align:center;padding:40px;color:var(--sub)}
+/* 관리자 */
+.card{padding:16px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.timeRow{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.timeRow>div{width:84px}.timeRow span{padding-bottom:10px;font-weight:700}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media(max-width:600px){.grid{grid-template-columns:1fr}.who b{font-size:16px}.time{font-size:16px}.acts{flex-direction:column}.row{flex-wrap:wrap}}
+/* 모달 */
+#modal{position:fixed;inset:0;background:rgba(10,6,30,.6);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+#modal.on{display:flex}
+.box{width:100%;max-width:420px;max-height:90vh;overflow:auto;padding:20px;background:rgba(28,22,60,.96);border:1px solid var(--line);border-radius:18px}
+.box h3{margin:0 0 12px}.box .f{margin-bottom:10px}.box .foot{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
+.err{color:#ff9aa8;font-size:12px;min-height:16px;margin-top:4px}
+/* 토스트 */
+#rankToast{position:fixed;left:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:60;display:none;align-items:center;gap:10px;padding:10px 12px;max-width:min(360px,calc(100vw - 28px));background:rgba(28,22,60,.95);border:1px solid var(--gold);border-radius:14px;animation:up .35s}
+#rankToast.on{display:flex}
+#rankToast .badge{background:var(--gold);color:#4a3600;font-size:14px}
+#rankToast .tx{font-size:12px;color:var(--sub);line-height:1.5;min-width:0}#rankToast .tx b{color:#fff;font-size:14px}
+#rankToast .x{background:none;border:0;color:#fff;cursor:pointer;align-self:flex-start}
+#toast{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:60;padding:10px 14px;background:rgba(28,22,60,.95);border:1px solid var(--line);border-radius:12px;font-size:13px;display:none;max-width:min(300px,calc(100vw - 28px))}
+#toast.on{display:block;animation:up .3s}
+@keyframes up{from{transform:translateY(20px);opacity:0}}
+</style>
+</head>
+<body>
+<!-- ===== 배경 ===== -->
+<div class="bg" id="bgFallback"><svg viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b9a3ff"/><stop offset=".5" stop-color="#9fb4ff"/><stop offset="1" stop-color="#9fe6ff"/></linearGradient>
+<pattern id="chk" width="60" height="60" patternUnits="userSpaceOnUse"><rect width="30" height="30" fill="#fff" opacity=".28"/><rect x="30" y="30" width="30" height="30" fill="#fff" opacity=".28"/></pattern>
+<pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="2" fill="#fff" opacity=".4"/></pattern>
+<path id="st" d="M0-14L4-4 14 0 4 4 0 14-4 4-14 0-4-4Z"/></defs>
+<rect width="1200" height="800" fill="url(#g)"/>
+<rect width="300" height="240" fill="url(#chk)"/><rect x="900" y="560" width="300" height="240" fill="url(#chk)"/>
+<rect x="760" width="440" height="200" fill="url(#dots)"/><rect y="600" width="420" height="200" fill="url(#dots)"/>
+<g fill="#fff" opacity=".22"><rect x="120" y="260" width="150" height="150" rx="28"/><rect x="330" y="470" width="130" height="130" rx="26"/><rect x="900" y="230" width="170" height="170" rx="32"/><rect x="620" y="90" width="120" height="120" rx="24"/><rect x="760" y="520" width="140" height="140" rx="28"/></g>
+<g fill="#fff"><use href="#st" x="200" y="120"/><use href="#st" x="520" y="300" transform="translate(520 300) scale(.7) translate(-520 -300)"/><use href="#st" x="1000" y="120"/><use href="#st" x="1080" y="640"/><use href="#st" x="260" y="650"/><use href="#st" x="680" y="700"/><use href="#st" x="450" y="80"/></g>
+</svg></div>
+<div class="bg" id="bgImg"></div>
+
+<!-- ===== 앱 ===== -->
+<div class="app">
+ <aside class="side glass">
+  <h1>Memory Game Ranking</h1>
+  <div class="seg" id="modeSeg"><button data-mode="board" class="on">전광판</button><button data-mode="admin">관리자 모드</button></div>
+  <div><div class="lbl">전광판 스크롤</div><div class="seg" id="scrollSeg"><button data-sm="auto" class="on">자동 흐름</button><button data-sm="manual">수동 스크롤</button></div></div>
+  <div><div class="lbl">참가자 검색 (닉네임·학번·이름)</div><input type="search" id="q" placeholder="검색"></div>
+  <div class="stat"><div>총 참가자<b id="sTotal">0명</b></div><div>현재 1위<b id="sTop">-</b></div></div>
+  <div class="note">※ 학번과 이름을 정확하게 기재해야 상품을 받을 수 있습니다.<br>※ 익명 참여 시 상품은 받을 수 없습니다.</div>
+  <button class="sync" id="syncBtn"><span class="dot connecting" id="dot"></span><span id="syncTx">연결 중…</span></button>
+ </aside>
+ <main class="main">
+  <section class="view on" id="boardView">
+   <div class="pinned" id="pinned"></div>
+   <div class="scroller glass" id="scroller"><div class="track" id="track"></div></div>
+  </section>
+  <section class="view" id="adminView">
+   <form class="card glass" id="addForm" autocomplete="off">
+    <div class="grid">
+     <div><div class="lbl">닉네임 (필수)</div><input type="text" id="aNick" placeholder="메모리 왕" maxlength="20"></div>
+     <div><div class="lbl">학번 (선택)</div><input type="text" id="aSid" placeholder="10101 (익명 시 생략)" maxlength="12"></div>
+     <div><div class="lbl">이름 (선택)</div><input type="text" id="aName" placeholder="홍길동 (익명 시 생략)" maxlength="10"></div>
+    </div>
+    <div class="timeRow" style="margin-top:10px">
+     <div><div class="lbl">분</div><input type="number" class="tin" id="aMin" min="0" max="99" placeholder="00"></div><span>:</span>
+     <div><div class="lbl">초</div><input type="number" class="tin" id="aSec" min="0" max="59" placeholder="00"></div><span>.</span>
+     <div><div class="lbl">밀리초</div><input type="number" class="tin" id="aMs" min="0" max="999" placeholder="000"></div>
+     <button class="btn" type="submit">+ 기록 등록</button>
+    </div>
+    <div class="note" style="margin-top:10px">※ 학번과 이름을 정확하게 기재해야 상품을 받을 수 있습니다.<br>※ 익명 참여 시 상품은 받을 수 없습니다.</div>
+   </form>
+   <div class="card glass tools">
+    <button class="btn ghost sm" id="sortBtn">정렬: 최단 시간순 ↑</button>
+    <button class="btn red sm" id="resetBtn">전체 초기화</button>
+    <span style="flex:1"></span>
+    <input type="password" id="newPin" placeholder="새 Password (4자리 이상)" style="width:200px">
+    <button class="btn sm" id="pinBtn">Password 변경</button>
+   </div>
+   <div id="adminList"></div>
+  </section>
+ </main>
+</div>
+<div id="modal"><div class="box" id="box"></div></div>
+<div id="rankToast"></div>
+<div id="toast"></div>
+
+<script>
+/* ===== 변수 ===== */
+const DEFAULT_FIREBASE_CONFIG={databaseURL:'https://memory-game-ranking-e49e9-default-rtdb.asia-southeast1.firebasedatabase.app/',apiKey:''};
+const PATH_REC='apex_leaderboard/records',PATH_PIN='apex_leaderboard/admin_pin',LS_CFG='mgr_fb_cfg',LS_REC='mgr_records',LS_PIN='mgr_pin';
+const $=id=>document.getElementById(id);
+const S={records:{},pin:'1234',mode:'cloud-wait',admin:false,view:'board',scroll:'auto',q:'',sortDir:'asc'};
+let fb=null,fbApp=null,recRef=null,pinRef=null,connTimer=null;
+let offset=0,half=0,paused=false,lastT=0;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const p2=n=>String(n).padStart(2,'0');
+const fmt=ms=>`${p2(Math.floor(ms/60000))}:${p2(Math.floor(ms/1000)%60)}.${String(ms%1000).padStart(3,'0')}`;
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+
+/* ===== 데이터/동기화 ===== */
+const loadLocal=()=>{try{S.records=JSON.parse(localStorage.getItem(LS_REC)||'{}')||{};S.pin=localStorage.getItem(LS_PIN)||'1234'}catch(e){S.records={};S.pin='1234'}};
+const saveLocal=()=>{try{localStorage.setItem(LS_REC,JSON.stringify(S.records));localStorage.setItem(LS_PIN,S.pin)}catch(e){}};
+const cloud=()=>S.mode==='cloud';
+const db={
+ save(r){S.records[r.id]=r;if(cloud())return recRef.child(r.id).set(r);saveLocal();renderAll();return Promise.resolve()},
+ remove(id){delete S.records[id];if(cloud())return recRef.child(id).remove();saveLocal();renderAll();return Promise.resolve()},
+ clear(){S.records={};if(cloud())return recRef.set(null);saveLocal();renderAll();return Promise.resolve()},
+ setPin(p){S.pin=p;if(cloud())return pinRef.set(p);saveLocal();return Promise.resolve()},
+ getPin(){if(cloud())return pinRef.once('value').then(s=>s.val()||'1234').catch(()=>S.pin);return Promise.resolve(S.pin)}
+};
+function setStatus(st,tx){S.mode=st==='online'?'cloud':(st==='demo'?'demo':S.mode);$('dot').className='dot '+st;$('syncTx').textContent=tx}
+function loadCfg(){try{return JSON.parse(localStorage.getItem(LS_CFG))||DEFAULT_FIREBASE_CONFIG}catch(e){return DEFAULT_FIREBASE_CONFIG}}
+function goDemo(msg){clearTimeout(connTimer);S.mode='demo';loadLocal();setStatus('demo',msg||'로컬 데모 모드');renderAll()}
+function connect(){
+ clearTimeout(connTimer);
+ try{if(fbApp){fbApp.delete();fbApp=null}}catch(e){}
+ const cfg=loadCfg();
+ if(!cfg.databaseURL||typeof firebase==='undefined'||cfg.off){goDemo(cfg.off?'로컬 데모 모드 (연결 해제)':'로컬 데모 모드');return}
+ S.mode='cloud-wait';setStatus('connecting','클라우드 연결 중…');loadLocal();renderAll();
+ try{
+  fbApp=firebase.initializeApp({databaseURL:cfg.databaseURL,apiKey:cfg.apiKey||undefined},'mgr'+Date.now());
+  fb=fbApp.database();recRef=fb.ref(PATH_REC);pinRef=fb.ref(PATH_PIN);
+  fb.ref('.info/connected').on('value',s=>{
+   if(s.val()===true){clearTimeout(connTimer);setStatus('online','실시간 동기화 중');
+    pinRef.once('value').then(p=>{if(p.val()==null)pinRef.set('1234')}).catch(()=>{})}
+   else if(S.mode==='cloud'){goDemo('연결 끊김 · 로컬 모드')}
+  });
+  recRef.on('value',s=>{if(!cloud())return;S.records=s.val()||{};renderAll()},()=>goDemo('권한 오류 · 로컬 모드'));
+  pinRef.on('value',s=>{if(cloud())S.pin=s.val()||'1234'});
+  connTimer=setTimeout(()=>{if(!cloud())goDemo('연결 실패 · 로컬 데모 모드')},7000);
+ }catch(e){goDemo('연결 실패 · 로컬 데모 모드')}
+}
+window.addEventListener('storage',e=>{if(!cloud()&&(e.key===LS_REC||e.key===LS_PIN)){loadLocal();renderAll()}});
+
+/* ===== 계산 ===== */
+const list=()=>Object.values(S.records).filter(r=>r&&typeof r.totalMs==='number');
+const asc=()=>list().sort((a,b)=>a.totalMs-b.totalMs||(a.createdAt||0)-(b.createdAt||0));
+function rankMap(sorted){const m={};sorted.forEach((r,i)=>{m[r.id]=i&&sorted[i-1].totalMs===r.totalMs?m[sorted[i-1].id]:i+1});return m}
+const matches=r=>{const q=S.q.trim().toLowerCase();return !q||[r.nick,r.sid,r.name].some(v=>String(v||'').toLowerCase().includes(q))};
+
+/* ===== 컴포넌트/렌더링 ===== */
+const rankLabel=n=>n===1?'👑 1위':n===2?'🥈 2위':n===3?'🥉 3위':n+'위';
+function rowHTML(r,rank,acts){
+ const isNew=Date.now()-(r.updatedAt||r.createdAt||0)<60000;
+ const info=(r.sid||r.name)?`<small>${esc([r.sid,r.name].filter(Boolean).join(' '))}</small>`:'';
+ return `<div class="row ${rank<=3?'r'+rank:''}"><span class="badge">${rankLabel(rank)}</span><div class="who"><b>${esc(r.nick)}</b>${info}${isNew?'<span class="new">NEW</span>':''}</div><span class="time">${fmt(r.totalMs)}</span>${acts?`<div class="acts"><button class="btn ghost sm" data-act="edit" data-id="${r.id}">수정</button><button class="btn red sm" data-act="del" data-id="${r.id}">삭제</button></div>`:''}</div>`
+}
+function renderStats(sorted){
+ $('sTotal').textContent=sorted.length+'명';
+ $('sTop').textContent=sorted.length?fmt(sorted[0].totalMs):'-';
+}
+function renderBoard(sorted,ranks){
+ const searching=!!S.q.trim();
+ const pin=searching?[]:sorted.slice(0,3), rest=searching?sorted.filter(matches):sorted.slice(3);
+ $('pinned').innerHTML=pin.map(r=>rowHTML(r,ranks[r.id])).join('');
+ const sc=$('scroller'),tr=$('track'),manual=S.scroll==='manual'||searching;
+ sc.classList.toggle('manual',manual);
+ const html=rest.map(r=>rowHTML(r,ranks[r.id])).join('');
+ if(!sorted.length){tr.innerHTML='<div class="empty">아직 등록된 기록이 없습니다.</div>';half=0;tr.style.transform='';return}
+ if(!rest.length){tr.innerHTML='<div class="empty">'+(searching?'검색 결과가 없습니다.':'')+'</div>';half=0;tr.style.transform='';return}
+ tr.innerHTML=html;
+ const one=tr.scrollHeight;
+ if(!manual&&one>sc.clientHeight-20){tr.innerHTML=html+html;half=one;offset=offset%half}
+ else{half=0;offset=0;tr.style.transform=''}
+}
+function renderAdmin(sorted,ranks){
+ let arr=sorted.filter(matches);
+ if(S.sortDir==='desc')arr=arr.slice().reverse();
+ $('adminList').innerHTML=arr.length?arr.map(r=>rowHTML(r,ranks[r.id],true)).join(''):'<div class="empty glass">기록이 없습니다.</div>';
+ $('sortBtn').textContent='정렬: '+(S.sortDir==='asc'?'최단 시간순 ↑':'최장 시간순 ↓');
+}
+function renderAll(){
+ const sorted=asc(),ranks=rankMap(sorted);
+ renderStats(sorted);
+ if(S.view==='board')renderBoard(sorted,ranks);else renderAdmin(sorted,ranks);
+}
+function setView(v){
+ S.view=v;S.admin=v==='admin';
+ $('boardView').classList.toggle('on',v==='board');$('adminView').classList.toggle('on',v==='admin');
+ [...$('modeSeg').children].forEach(b=>b.classList.toggle('on',b.dataset.mode===v));
+ renderAll();
+}
+/* 자동 흐름 (requestAnimationFrame) */
+function tick(t){
+ const dt=Math.min(t-lastT,100);lastT=t;
+ if(S.view==='board'&&S.scroll==='auto'&&!paused&&half>0&&!S.q.trim()){
+  offset+=dt*0.04;if(offset>=half)offset-=half;
+  $('track').style.transform=`translateY(${-offset}px)`;
+ }
+ requestAnimationFrame(tick);
+}
+
+/* ===== 모달/토스트 ===== */
+let modalOk=null;
+function openModal(title,body,{ok='확인',cls='',onOk,noCancel}={}){
+ $('box').innerHTML=`<h3>${title}</h3>${body}<div class="err" id="mErr"></div><div class="foot">${noCancel?'':'<button class="btn ghost" id="mCancel" type="button">취소</button>'}<button class="btn ${cls}" id="mOk" type="button">${ok}</button></div>`;
+ $('modal').classList.add('on');
+ const run=async()=>{const r=onOk?await onOk($('box')):undefined;if(r===false)return;closeModal()};
+ $('mOk').onclick=run;if($('mCancel'))$('mCancel').onclick=closeModal;
+ $('box').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();run()}};
+ const f=$('box').querySelector('input');if(f)setTimeout(()=>f.focus(),30);
+}
+const closeModal=()=>$('modal').classList.remove('on');
+const mErr=m=>{$('mErr').textContent=m;return false};
+$('modal').addEventListener('mousedown',e=>{if(e.target.id==='modal')closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
+let tT;
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>t.classList.remove('on'),2800)}
+let rT;
+function rankToast(rec){
+ const sorted=asc(),ranks=rankMap(sorted),rank=ranks[rec.id]||sorted.length,total=sorted.length;
+ const pct=rank/total*100,pt=pct<1?pct.toFixed(1):Math.ceil(pct);
+ const who=(rec.sid||rec.name)?`${esc(rec.nick)} (${esc([rec.sid,rec.name].filter(Boolean).join(' '))})`:esc(rec.nick);
+ const el=$('rankToast');
+ el.innerHTML=`<span class="badge">${rankLabel(rank)}</span><div class="tx"><b>${who}</b> · ${fmt(rec.totalMs)}<br>${total}명 중 ${rank}등(상위 ${pt}%)</div><button class="x" aria-label="닫기">✕</button>`;
+ el.classList.add('on');clearTimeout(rT);rT=setTimeout(()=>el.classList.remove('on'),4500);
+ el.querySelector('.x').onclick=()=>{el.classList.remove('on');clearTimeout(rT)};
+}
+
+/* ===== 폼 헬퍼 ===== */
+function readTime(g){
+ const m=+g('Min')||0,s=+g('Sec')||0,ms=+g('Ms')||0;
+ if(m<0||m>99||s<0||s>59||ms<0||ms>999)return null;
+ const t=m*60000+s*1000+ms;return t>0?t:null;
+}
+const NOTE='<div class="note">※ 학번과 이름을 정확하게 기재해야 상품을 받을 수 있습니다.<br>※ 익명 참여 시 상품은 받을 수 없습니다.</div>';
+function editModal(r){
+ const mm=Math.floor(r.totalMs/60000),ss=Math.floor(r.totalMs/1000)%60,ms=r.totalMs%1000;
+ openModal('기록 수정',`<div class="f"><div class="lbl">닉네임 (필수)</div><input type="text" id="eNick" value="${esc(r.nick)}"></div>
+ <div class="f"><div class="lbl">학번</div><input type="text" id="eSid" value="${esc(r.sid)}"></div>
+ <div class="f"><div class="lbl">이름</div><input type="text" id="eName" value="${esc(r.name)}"></div>
+ <div class="timeRow"><div><div class="lbl">분</div><input type="number" id="eMin" value="${mm}"></div><span>:</span><div><div class="lbl">초</div><input type="number" id="eSec" value="${ss}"></div><span>.</span><div><div class="lbl">밀리초</div><input type="number" id="eMs" value="${ms}"></div></div>
+ <div style="margin-top:10px">${NOTE}</div>`,{ok:'저장',onOk:async()=>{
+  const nick=$('eNick').value.trim();if(!nick)return mErr('닉네임을 입력하세요.');
+  const t=readTime(k=>$('e'+k).value);if(!t)return mErr('시간 형식을 확인하세요. (초 0~59, 밀리초 0~999)');
+  await db.save({...r,nick,sid:$('eSid').value.trim(),name:$('eName').value.trim(),totalMs:t,updatedAt:Date.now()});toast('기록이 수정되었습니다.');
+ }});
+}
+function authModal(){
+ openModal('관리자 인증','<div class="f"><div class="lbl">Password</div><input type="password" id="pwIn" placeholder="Password 입력"></div>',{ok:'입장',onOk:async()=>{
+  const pin=await db.getPin();
+  if($('pwIn').value!==String(pin))return mErr('Password가 올바르지 않습니다.');
+  setView('admin');
+ }});
+}
+function fbModal(){
+ const c=loadCfg();
+ openModal('클라우드 동기화 설정',`<div class="f"><div class="lbl">Firebase Database URL</div><input type="text" id="fUrl" value="${esc(c.off?DEFAULT_FIREBASE_CONFIG.databaseURL:c.databaseURL)}"></div>
+ <div class="f"><div class="lbl">API Key (선택)</div><input type="text" id="fKey" value="${esc(c.apiKey||'')}"></div>
+ <button class="btn red sm" id="fOff" type="button">연결 해제 (로컬 데모 모드)</button>`,{ok:'저장 및 연결',onOk:()=>{
+  const u=$('fUrl').value.trim();if(!/^https:\/\/.+/.test(u))return mErr('올바른 URL을 입력하세요.');
+  try{localStorage.setItem(LS_CFG,JSON.stringify({databaseURL:u,apiKey:$('fKey').value.trim()}))}catch(e){}
+  connect();
+ }});
+ $('fOff').onclick=()=>{try{localStorage.setItem(LS_CFG,JSON.stringify({off:true}))}catch(e){}closeModal();connect();toast('연결이 해제되었습니다.')};
+}
+
+/* ===== 이벤트 ===== */
+$('modeSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;b.dataset.mode==='admin'?(S.admin?null:authModal()):setView('board')});
+$('scrollSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.scroll=b.dataset.sm;offset=0;[...$('scrollSeg').children].forEach(x=>x.classList.toggle('on',x===b));renderAll()});
+$('q').addEventListener('input',e=>{S.q=e.target.value;offset=0;renderAll()});
+$('syncBtn').addEventListener('click',fbModal);
+const sc=$('scroller');
+sc.addEventListener('mouseenter',()=>paused=true);sc.addEventListener('mouseleave',()=>paused=false);
+sc.addEventListener('touchstart',()=>paused=true,{passive:true});
+['touchend','touchcancel'].forEach(n=>sc.addEventListener(n,()=>paused=false,{passive:true}));
+window.addEventListener('resize',renderAll);
+setInterval(renderAll,10000); // NEW 태그 갱신
+
+// 시간 입력칸: ':' '.' 키로 다음 칸 이동
+document.querySelectorAll('.tin').forEach((el,i,all)=>el.addEventListener('keydown',e=>{
+ if([':','.',';'].includes(e.key)){e.preventDefault();(all[i+1]||document.querySelector('#addForm button[type=submit]')).focus()}
+}));
+$('addForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const nick=$('aNick').value.trim();if(!nick)return toast('닉네임을 입력하세요.'),$('aNick').focus();
+ const t=readTime(k=>$('a'+k).value);if(!t)return toast('시간을 확인하세요. (초 0~59, 밀리초 0~999)');
+ const now=Date.now(),rec={id:uid(),nick,sid:$('aSid').value.trim(),name:$('aName').value.trim(),totalMs:t,createdAt:now,updatedAt:now};
+ try{await db.save(rec)}catch(err){return toast('등록 오류: '+err.message)}
+ e.target.reset();$('aNick').focus();rankToast(rec);
+});
+// 이벤트 위임: 수정/삭제
+$('adminList').addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');if(!b)return;
+ const r=S.records[b.dataset.id];if(!r)return toast('이미 삭제된 기록입니다.');
+ if(b.dataset.act==='edit')editModal(r);
+ else openModal('기록 삭제',`<p><b>${esc(r.nick)}</b> (${fmt(r.totalMs)}) 기록을 삭제할까요?</p>`,{ok:'삭제',cls:'red',onOk:async()=>{await db.remove(r.id);toast('기록이 삭제되었습니다.')}});
+});
+$('sortBtn').addEventListener('click',()=>{S.sortDir=S.sortDir==='asc'?'desc':'asc';renderAll()});
+$('resetBtn').addEventListener('click',()=>openModal('전체 초기화','<p>모든 기록이 영구 삭제됩니다. 계속할까요?</p>',{ok:'전체 삭제',cls:'red',onOk:async()=>{await db.clear();toast('전체 초기화되었습니다.')}}));
+$('pinBtn').addEventListener('click',async()=>{
+ const v=$('newPin').value.trim();if(v.length<4)return toast('Password는 4자리 이상이어야 합니다.');
+ try{await db.setPin(v);$('newPin').value='';toast('Password가 변경되었습니다.')}catch(e){toast('변경 오류: '+e.message)}
+});
+
+/* ===== 시작 ===== */
+loadLocal();renderAll();connect();requestAnimationFrame(tick);
+</script>
+</body>
+</html>
